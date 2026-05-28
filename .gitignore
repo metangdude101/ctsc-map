@@ -1,0 +1,4 @@
+assets/
+**/src/*.json
+**/stats.html
+**/public/*.svg

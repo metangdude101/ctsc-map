@@ -1,0 +1,28 @@
+.map-container {
+  width: 100%;
+  height: 100vh;
+  position: relative;
+}
+
+.map-root {
+  width: 100%;
+  height: 100%;
+}
+
+.stall-label-container {
+  background: transparent !important;
+  border-color: red !important;
+}
+
+/* The actual text wrapper we added in the 'html' property */
+.stall-label-inner {
+    /* Shift the div left and up by 50% of its own width/height */
+  transform: translate(-50%, -50%);
+  display: inline-block;
+
+  color: #333;
+  font-weight: bold;
+  font-size: 12px;
+  max-width: 250px; /* Optional: limits how wide the label can get */
+  /* text-shadow: 1px 1px 0px white; /* Adds a small outline so it's readable on any background */
+}
