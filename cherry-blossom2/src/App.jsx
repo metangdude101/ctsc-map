@@ -8,22 +8,28 @@ import parkBoundary from './boundary.json';
 import stallsData from './stalls.json';
 import imageData from './images.json';
 import MultiAttributeSearch from './Search.jsx';
+import { custom3dLayer } from './Three.jsx';
 
+// Convert stalls JSON into a lookup table keyed by stall number.
 const stallsByNumber = Object.fromEntries(
   stallsData.map((stall) => [String(stall.stall), stall])
 );
 
+// Convert images JSON into a lookup table keyed by stall number.
 const imagesByStall = Object.fromEntries(
   imageData.map((img) => [img.stall, img.url])
 );
 
-const parkCenter = [-122.044537, 37.324656];
+// Initial map center point inside the park.
+export const parkCenter = [-122.044537, 37.324656];
 
-const parkBounds = [
+// Bounding box for the park area, used to constrain the map.
+export const parkBounds = [
   [-122.0460203, 37.3230159],
   [-122.0415342, 37.3267599]
 ];
 
+// A polygon ring that covers the whole world, used for mask geometry.
 const WORLD_RING = [
   [-180, 90],
   [180, 90],
@@ -32,12 +38,14 @@ const WORLD_RING = [
   [-180, 90]
 ];
 
+// Find the boundary feature in the park boundary GeoJSON.
 const boundaryCoords1 = parkBoundary.features.find(
   (feature) => feature.properties.stall === 'boundary'
 ).geometry.coordinates[0];
 
+// Compute the approximate center of a polygon by averaging its coordinates.
 function getPolygonCenter(coordinates) {
-  const points = coordinates[0].slice(0, -1);
+  const points = coordinates[0].slice(0, -1); // drop duplicate closing coordinate
   let totalLng = 0;
   let totalLat = 0;
 
@@ -49,6 +57,7 @@ function getPolygonCenter(coordinates) {
   return [totalLng / points.length, totalLat / points.length];
 }
 
+// Calculate the bounding box for a single polygon feature.
 function getFeatureBounds(feature) {
   const coords = feature.geometry.coordinates[0];
   let minLng = Infinity;
@@ -69,6 +78,9 @@ function getFeatureBounds(feature) {
   ];
 }
 
+
+/*
+// Estimate stall height based on the polygon size, with limits for readability.
 function getStallHeight(feature) {
   const [[minLng, minLat], [maxLng, maxLat]] = getFeatureBounds(feature);
   const dx = maxLng - minLng;
@@ -76,9 +88,10 @@ function getStallHeight(feature) {
   const Size = Math.sqrt(dx * dx + dy * dy);
   return Math.max(10, Math.min(24, Size * 2000));
 }
+*/
 
-
-const parkGeoJson = {
+// Build a GeoJSON feature collection enriched with metadata and image info.
+export const parkGeoJson = {
   type: 'FeatureCollection',
   features: parkData.features.map((feature) => {
     const stall = String(feature.properties.stall);
@@ -91,12 +104,13 @@ const parkGeoJson = {
         hasImage: Boolean(imagesByStall[stall]),
         business: metadata.business || '',
         description: metadata.description || '',
-        stallHeight: getStallHeight(feature),
+        //stallHeight: getStallHeight(feature),
       }
     };
   })
 };
 
+// Generate label points for stalls that do not have an image overlay.
 const labelPoints = {
   type: 'FeatureCollection',
   features: parkGeoJson.features
@@ -116,6 +130,7 @@ const labelPoints = {
     }))
 };
 
+// Mask geometry to darken the area outside the park boundary.
 const maskGeoJson = {
   type: 'FeatureCollection',
   features: [
@@ -132,42 +147,38 @@ const maskGeoJson = {
 
 function App() {
   const mapContainerRef = useRef(null);
-  //const mapRef = useRef(null);
+  //const mapRef = useRef(null); // kept for future reference if needed
   const [map, setMap] = useState(null);
 
   useEffect(() => {
-    if ( !mapContainerRef.current) return;
+    if (!mapContainerRef.current) return;
 
-    console.log("Creating map instance...");
+    console.log('Creating map instance...');
     const padding = 0.0012;
     const mapInstance = new Map({
       container: mapContainerRef.current,
-      //style: 'https://demotiles.maplibre.org/style.json',
       style: 'https://tiles.openfreemap.org/styles/liberty',
-      //style: 'https://openfreemap.org',
       center: parkCenter,
-      
       zoom: 18,
-      pitch: 45,                   // Tilt the camera to see 3D effect
-      bearing: -17,                // Rotate the camera slightly
-
-      
+      pitch: 45, // Tilt the camera to see 3D effect
+      bearing: -17, // Rotate the camera slightly
       minZoom: 16,
       maxZoom: 22,
       maxBounds: [
         [parkBounds[0][0] - padding, parkBounds[0][1] - padding],
         [parkBounds[1][0] + padding, parkBounds[1][1] + padding]
       ],
-      
+      canvasContextAttributes: {antialias: true} // create the gl context with MSAA antialiasing, so custom three.js layers are antialiased
+
     });
 
-    // Ignore missing point of interest icons by adding a transparent placeholder
+    // Provide an empty image for missing style icons so the map does not fail.
     mapInstance.on('styleimagemissing', (e) => {
       const transparentPixel = new Uint8Array([0, 0, 0, 0]);
-       mapInstance.addImage(e.id, { width: 1, height: 1, data: transparentPixel });
+      mapInstance.addImage(e.id, { width: 1, height: 1, data: transparentPixel });
     });
 
-    
+    // Add common map controls for navigation and geolocation.
     mapInstance.addControl(new NavigationControl({ visualizePitch: false }), 'top-right');
     mapInstance.addControl(
       new GeolocateControl({
@@ -178,18 +189,18 @@ function App() {
       }),
       'top-left'
     );
-    
 
-    
-
-    console.log("Map instance created, waiting for load event...", mapInstance);
+    console.log('Map instance created, waiting for load event...', mapInstance);
     mapInstance.on('load', () => {
-      console.log("Map loaded, adding sources and layers...");
+      console.log('Map loaded, adding sources and layers...');
+
+      // Add the main park stalls dataset.
       mapInstance.addSource('park-data', {
         type: 'geojson',
         data: parkGeoJson
       });
 
+      // Invisible fill layer used for hit-testing and interactions.
       mapInstance.addLayer({
         id: 'stall-fill',
         type: 'fill',
@@ -200,7 +211,8 @@ function App() {
         }
       });
 
-      
+      /*
+      // Extruded stalls layer for 3D effect.
       mapInstance.addLayer({
         id: 'stall-extrusion',
         type: 'fill-extrusion',
@@ -218,9 +230,8 @@ function App() {
           'fill-extrusion-vertical-gradient': true
         }
       });
-      
+      */
 
-      /*
       mapInstance.addLayer({
         id: 'stall-fill1',
         type: 'fill',
@@ -234,8 +245,8 @@ function App() {
           ],
         }
       });
-      */
-      
+
+      // Outline the stalls so boundaries are visible.
       mapInstance.addLayer({
         id: 'stall-outline',
         type: 'line',
@@ -250,13 +261,14 @@ function App() {
           'line-width': 2
         }
       });
-      
-    
+
+      // Add label points for non-image stalls.
       mapInstance.addSource('stall-labels', {
         type: 'geojson',
         data: labelPoints
       });
 
+      // Add text labels that show stall number and business name, with zoom-based styling.
       mapInstance.addLayer({
         id: 'stall-labels',
         type: 'symbol',
@@ -305,6 +317,7 @@ function App() {
         data: maskGeoJson
       });
 
+      // Layer to darken the area outside the park boundary.
       mapInstance.addLayer(
         {
           id: 'mask-fill',
@@ -391,6 +404,9 @@ function App() {
         mapInstance.getCanvas().style.cursor = '';
         popup.remove();
       });
+
+      mapInstance.addLayer(custom3dLayer);
+
     });
       
   
